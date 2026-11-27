@@ -540,7 +540,7 @@ await touch('touchEnd', 0);
 await sleep(200);
 const zPinch = Number(await ev(`getComputedStyle(document.getElementById('stage')).getPropertyValue('--dz')`));
 ok(zPinch > 2.5 && zPinch <= 3.05, '두 손가락으로 벌리면 약 3배', zPinch);
-eq(await ev(`document.querySelector('#zoomBar button.on').textContent`), fmtZ(zPinch), '켜진 버튼에 지금 배율 표시');
+eq(await ev(`document.querySelector('#zoomBar button.on').textContent`), fmtZ(zPinch) + ' 화면', '켜진 버튼에 지금 배율 표시 (디지털 줌이면 「화면」, v1.10.0)');
 await tap('#zoomBar button[data-z="1"]');
 
 console.log('\n[18] 카메라 줌 · 눌러서 초점 (지원 기기 흉내)');

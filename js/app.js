@@ -8,7 +8,7 @@ import { downloadBlob, shareBlob, shareFiles, canvasToBlob } from './save.js';
 import { makeZip, uniqueNames } from './zip.js';
 import { shotsCsv } from './csv.js';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 const $ = (id) => document.getElementById(id);
 
 let s = loadSettings();
@@ -909,7 +909,9 @@ function renderZoomBar() {
   [...bar.children].forEach((b, n) => {
     b.dataset.z = presets[n];
     b.classList.toggle('on', n === on);
-    b.textContent = n === on ? fmtZoom(zoom) : fmtZoom(presets[n]);
+    // 카메라 줌이 안 되는 기기(디지털 줌)는 켜진 단추에 「화면」을 붙인다 — 확대할수록 화질이 떨어진다는 표시(v1.10.0)
+    b.textContent = n === on ? fmtZoom(zoom) + (!zoomHw && zoom > 1.01 ? ' 화면' : '') : fmtZoom(presets[n]);
+    b.title = zoomHw ? '카메라 줌' : '이 기기는 카메라 줌을 알려 주지 않아 화면 확대(디지털 줌)로 찍는다';
     b.setAttribute('aria-label', `${fmtZoom(presets[n])} 확대`);
   });
 }
