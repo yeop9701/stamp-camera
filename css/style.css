@@ -221,13 +221,6 @@ label.range input { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
 .vimg[data-k="0"] { left: 0; }
 .vimg[data-k="1"] { left: 100%; }
 .vimg:not([src]) { visibility: hidden; }
-.vnav {
-  position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px;
-  background: rgba(0,0,0,.35); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; padding: 0 0 4px;
-}
-.vnav.prev { left: 6px; }
-.vnav.next { right: 6px; }
-.vnav[hidden] { display: none; }
 .viewer-pos {
   position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%);
   background: rgba(0,0,0,.5); color: #fff; font-size: 13px; padding: 4px 10px; border-radius: 12px; pointer-events: none;

@@ -8,7 +8,7 @@ import { downloadBlob, shareBlob, shareFiles, canvasToBlob } from './save.js';
 import { makeZip, uniqueNames } from './zip.js';
 import { shotsCsv } from './csv.js';
 
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.11.1';
 const $ = (id) => document.getElementById(id);
 
 let s = loadSettings();
@@ -688,7 +688,7 @@ function renderList() {
   $('listNoMatch').hidden = !q || listIds.length > 0 || !listItems.length;
   $('listTip').textContent = folders
     ? '날짜 폴더를 누르면 그날 찍은 사진이 나옵니다. 번호는 날짜마다 1부터 시작합니다.'
-    : '사진을 길게 누르거나 [선택]을 눌러 여러 장을 고를 수 있습니다. 사진을 누른 뒤 옆으로 밀면 다음 사진.';
+    : '사진을 길게 누른 채 옆 사진으로 끌면 여러 장을 한꺼번에 고릅니다. 사진을 누른 뒤 옆으로 밀면 다음 사진.';
   // 날짜 폴더 안에서는 단추가 그 날짜 사진만 다룬다
   $('btnZip').textContent = listDay ? '이 날짜 ZIP' : '전체 ZIP';
   $('btnCsv').textContent = listDay ? '이 날짜 CSV' : '목록 CSV';
@@ -721,7 +721,72 @@ async function refreshList() {
   return items;
 }
 
-// 누르면 보기(선택 모드에서는 고르기), 길게 누르면 선택 모드로
+// 길게 누른 채로 끌면 처음 사진부터 손가락 아래 사진까지 한꺼번에 고르기 (목록에 보이는 순서로 범위).
+// 처음 사진이 이미 골라져 있었으면 그 범위를 풀기. 화면 위·아래 끝으로 끌면 목록이 저절로 움직인다.
+let drag = null;   // { anchor, cur, base:Set, add, x, y, raf }
+let dragEndAt = 0;
+function startDrag(id, e) {
+  const anchor = listIds.indexOf(id);
+  if (anchor < 0) return;
+  const add = !selected.has(id);
+  drag = { anchor, cur: anchor, base: new Set(selected), add, x: e.clientX, y: e.clientY, raf: 0 };
+  applyDrag();
+  window.addEventListener('pointermove', dragMove, true);
+  window.addEventListener('pointerup', endDrag, true);
+  window.addEventListener('pointercancel', endDrag, true);
+  drag.raf = requestAnimationFrame(dragTick);
+}
+function applyDrag() {
+  selected.clear();
+  drag.base.forEach((x) => selected.add(x));
+  const a = Math.min(drag.anchor, drag.cur), z = Math.max(drag.anchor, drag.cur);
+  for (let i = a; i <= z; i++) drag.add ? selected.add(listIds[i]) : selected.delete(listIds[i]);
+  renderSelection();
+}
+function dragHit() {
+  const el = document.elementFromPoint(drag.x, drag.y);
+  const tile = el && el.closest && el.closest('#listGrid .list-item:not(.folder)');
+  if (!tile) return;
+  const i = listIds.indexOf(Number(tile.dataset.id));
+  if (i >= 0 && i !== drag.cur) {
+    drag.cur = i;
+    applyDrag();
+  }
+}
+function dragMove(e) {
+  if (!drag) return;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  dragHit();
+}
+function dragTick() {                    // 위·아래 끝 가까이면 목록을 저절로 굴림
+  if (!drag) return;
+  const sc = $('listScroll');
+  const r = sc.getBoundingClientRect();
+  const edge = Math.min(60, r.height / 5);
+  let v = 0;
+  if (drag.y < r.top + edge) v = -Math.ceil((r.top + edge - drag.y) / 4);
+  else if (drag.y > r.bottom - edge) v = Math.ceil((drag.y - (r.bottom - edge)) / 4);
+  if (v) {
+    const before = sc.scrollTop;
+    sc.scrollTop += Math.max(-20, Math.min(20, v));
+    if (sc.scrollTop !== before) dragHit();
+  }
+  drag.raf = requestAnimationFrame(dragTick);
+}
+function endDrag() {
+  if (!drag) return;
+  cancelAnimationFrame(drag.raf);
+  drag = null;
+  dragEndAt = Date.now();
+  window.removeEventListener('pointermove', dragMove, true);
+  window.removeEventListener('pointerup', endDrag, true);
+  window.removeEventListener('pointercancel', endDrag, true);
+}
+// 끄는 동안 목록이 손가락 따라 굴러가지 않게 (터치 스크롤 막기)
+document.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault(); }, { passive: false });
+
+// 누르면 보기(선택 모드에서는 고르기), 길게 누르면 선택 모드로 — 누른 채 끌면 여러 장
 function bindListItem(b, id) {
   let timer = null;
   let longPressed = false;
@@ -738,8 +803,7 @@ function bindListItem(b, id) {
       timer = null;
       longPressed = true;
       if (!selecting) setSelecting(true);
-      selected.add(id);
-      renderSelection();
+      startDrag(id, e);
       if (navigator.vibrate) navigator.vibrate(30);
     }, 500);
   });
@@ -750,7 +814,7 @@ function bindListItem(b, id) {
   b.addEventListener('pointercancel', cancel);
   b.addEventListener('contextmenu', (e) => e.preventDefault());
   b.addEventListener('click', () => {
-    if (longPressed) {
+    if (longPressed && Date.now() - dragEndAt < 350) {
       longPressed = false;
       return;
     }
@@ -929,8 +993,6 @@ async function vShow() {
   const it = cur.it;
   $('viewerName').textContent = `${it.name}${it.memo ? ` (${it.memo})` : ''} · ${it.width ? `${it.width}×${it.height} · ` : ''}${(it.blob.size / 1024).toFixed(0)}KB`;
   $('viewerPos').textContent = vIds.length > 1 ? `${vIdx + 1} / ${vIds.length}` : '';
-  $('vPrev').hidden = vIdx === 0;
-  $('vNext').hidden = vIdx >= vIds.length - 1;
   const side = async (img, i) => {
     if (i < 0 || i >= vIds.length) return img.removeAttribute('src');
     const e = await vLoad(vIds[i]);
@@ -984,8 +1046,6 @@ function closeViewer() {
   vIds = [];
 }
 $('vClose').onclick = closeViewer;
-$('vPrev').onclick = () => vGo(-1);
-$('vNext').onclick = () => vGo(1);
 
 // 손가락으로 밀기 : 손가락 따라 움직이다가, 화면 폭의 18% 넘게 또는 빠르게 밀면 넘어감
 (() => {

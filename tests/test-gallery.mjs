@@ -130,6 +130,60 @@ await ev(`document.getElementById('selAll').click(), 1`);
 eq(await text('#selCount'), `${v.length}장 선택`, `「전체 선택」 = 검색에 걸린 ${v.length}장`);
 await ev(`document.getElementById('selCancel').click(), 1`);
 
+console.log('\n[4-2] 길게 누른 채 끌어서 여러 장 고르기 (실제 터치)');
+await setVal('listSearch', '');
+const tileAt = (i) => ev(`(() => { const r = document.querySelectorAll('#listGrid .list-item')[${i}].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+const dragSel = async (from, to, steps = 8, hold = 700, endHold = 0) => {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+  await sleep(hold);
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps }] });
+    await sleep(30);
+  }
+  if (endHold) await sleep(endHold);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+};
+const selNums = () => ev(`[...document.querySelectorAll('#listGrid .list-item.sel span')].map((s) => s.textContent)`);
+const scroll0 = await ev(`document.getElementById('listScroll').scrollTop`);
+await dragSel(await tileAt(0), await tileAt(4));
+ok(await ev(`!document.getElementById('selBar').hidden`), '길게 누르면 선택 모드');
+eq(await selNums(), ['0030', '0029', '0028', '0027', '0026'], '처음 사진부터 끈 곳까지 5장 (옆 줄·다음 줄 포함)');
+eq(await text('#selCount'), '5장 선택', '「5장 선택」');
+eq(await ev(`document.getElementById('listScroll').scrollTop`), scroll0, '끄는 동안 목록이 손가락 따라 굴러가지 않음');
+ok(await ev(`document.getElementById('viewer').hidden`), '끌고 손을 떼도 사진 보기가 열리지 않음');
+await dragSel(await tileAt(6), await tileAt(5), 4);
+eq((await selNums()).length, 7, '다른 곳에서 다시 끌면 더해짐 (7장)');
+await dragSel(await tileAt(0), await tileAt(1), 4);
+eq(await selNums(), ['0028', '0027', '0026', '0025', '0024'], '이미 고른 사진에서 시작해 끌면 그 범위를 풂');
+await dragSel(await tileAt(2), await tileAt(2), 1);
+eq(await selNums(), ['0027', '0026', '0025', '0024'], '고른 사진을 길게 누르면 그 한 장만 풂');
+// 되돌려 끌기 : 끝까지 갔다가 돌아오면 범위가 줄어듦
+await ev(`document.getElementById('selCancel').click(), 1`);
+{
+  const a = await tileAt(0), b = await tileAt(5), c = await tileAt(1);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] });
+  await sleep(700);
+  for (const p of [b, c]) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] }); await sleep(80); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+}
+eq(await selNums(), ['0030', '0029'], '멀리 끌었다 돌아오면 범위가 줄어듦 (2장)');
+// 아래 끝으로 끌면 목록이 저절로 내려감
+await ev(`document.getElementById('selCancel').click(), 1`);
+{
+  const r = await ev(`(() => { const r = document.getElementById('listScroll').getBoundingClientRect(); return { b: r.bottom, x: r.x + r.width / 2 }; })()`);
+  const top0 = await ev(`document.getElementById('listScroll').scrollTop`);
+  await dragSel(await tileAt(0), { x: r.x, y: r.b - 8 }, 6, 700, 1500);
+  const top1 = await ev(`document.getElementById('listScroll').scrollTop`);
+  const n = (await selNums()).length;
+  ok(top1 > top0 && n > 10, `아래 끝에 대고 있으면 목록이 내려가며 계속 고름 (스크롤 ${top0}→${top1}, ${n}장)`);
+}
+await ev(`document.getElementById('selCancel').click(), 1`);
+await ev(`document.getElementById('listScroll').scrollTop = 0, 1`);
+await sleep(200);
+await shot(cdp, OUT + '3b-drag.png');
+
 console.log('\n[5] 사진 보기 — 옆으로 밀어 넘기기 (검색 결과 안에서)');
 await setVal('listSearch', '');
 await tapSel('#listGrid .list-item');   // 맨 앞 = 0030
@@ -137,7 +191,7 @@ ok(await waitFor(`!document.getElementById('viewer').hidden && document.getEleme
 const name = () => text('#viewerName');
 eq(await text('#viewerPos'), `1 / ${N}`, '위치 표시 1 / 30');
 ok((await name()).includes('0030'), '맨 앞 사진 0030');
-ok(await ev(`document.getElementById('vPrev').hidden && !document.getElementById('vNext').hidden`), '처음 사진: 앞 단추 숨김, 다음 단추 보임');
+eq(await ev(`document.querySelectorAll('#viewer .vnav, #vPrev, #vNext').length`), 0, '사진 위에 ‹ › 단추(가운데 막대)가 없음');
 const stage = await ev(`(() => { const r = document.getElementById('viewerStage').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
 const cy = stage.y + stage.h / 2;
 await swipe(stage.x + stage.w * 0.8, stage.x + stage.w * 0.2, cy);
@@ -157,12 +211,11 @@ await swipe(stage.x + stage.w * 0.6, stage.x + stage.w * 0.4, cy, 3, 10);
 ok(await waitFor(`document.getElementById('viewerName').textContent.includes('0028')`, 3000), '짧아도 빠르게 튕기면 넘어감', await name());
 await sleep(300);
 await shot(cdp, OUT + '4-viewer.png');
-await tapSel('#vNext');
-await sleep(400);
-ok((await name()).includes('0027'), '› 단추로 다음 사진', await name());
-await tapSel('#vPrev');
-await sleep(400);
-ok((await name()).includes('0028'), '‹ 단추로 앞 사진', await name());
+const key = async (k) => { for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: k === 'ArrowRight' ? 39 : 37 }); await sleep(400); };
+await key('ArrowRight');
+ok((await name()).includes('0027'), '→ 키로 다음 사진', await name());
+await key('ArrowLeft');
+ok((await name()).includes('0028'), '← 키로 앞 사진', await name());
 const sideOk = await ev(`(() => { const [p, c, n] = document.querySelectorAll('#viewerTrack .vimg'); return [!!p.src, !!c.src, !!n.src]; })()`);
 eq(sideOk, [true, true, true], '앞·뒤 사진을 미리 받아 둠 (밀 때 바로 보임)');
 
@@ -174,7 +227,7 @@ eq(await text('#viewerPos'), `3 / ${N - 1}`, `위치 3 / ${N - 1}`);
 eq(await ev(`document.querySelectorAll('#listGrid .list-item').length`), N - 1, '목록에서도 빠짐');
 
 console.log('\n[7] 끝에서는 더 안 넘어감');
-for (let i = 0; i < 40; i++) await ev(`document.getElementById('vNext').hidden || document.getElementById('vNext').click(), 1`), await sleep(260);
+for (let i = 0; i < 30; i++) await swipe(stage.x + stage.w * 0.8, stage.x + stage.w * 0.2, cy, 4, 10);
 ok((await name()).includes('0001'), '마지막 사진 0001', await name());
 await swipe(stage.x + stage.w * 0.8, stage.x + stage.w * 0.1, cy);
 ok((await name()).includes('0001'), '마지막에서 왼쪽으로 밀어도 그대로');
