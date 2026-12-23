@@ -197,11 +197,14 @@ await sleep(800);
 eq(downloads().length, before, '목록 모드는 다운로드 안 함');
 await tap('#btnList');
 await sleep(600);
+eq(await ev(`document.querySelectorAll('#listGrid .list-item.folder').length`), 1, '목록은 날짜 폴더로 (오늘 1개, v1.11.0)');
+await tap('#listGrid .list-item.folder');
+await sleep(300);
 eq(await ev(`document.querySelectorAll('#listGrid .list-item').length`), 3, '목록에 3장');
 await shot(cdp, OUT + '4-list.png');
 await tap('#btnZip');
 await sleep(300);
-ok(await waitFor(`document.getElementById('btnZip').textContent === '전체 ZIP'`), 'ZIP 생성 완료');
+ok(await waitFor(`document.getElementById('btnZip').textContent === '이 날짜 ZIP'`), 'ZIP 생성 완료 (폴더 안이라 「이 날짜 ZIP」)');
 await sleep(1500);
 const zips = downloads().filter((f) => f.endsWith('.zip'));
 eq(zips.length, 1, 'ZIP 다운로드 1개');
@@ -216,6 +219,11 @@ cdp.setDialogAnswer(true);
 await tap('#vDelete');
 await sleep(600);
 eq(await ev(`document.querySelectorAll('#listGrid .list-item').length`), 2, '삭제 후 2장');
+ok(await waitFor(`!document.getElementById('viewer').hidden && document.getElementById('viewerImg').naturalWidth > 0`),
+  '삭제 후 창을 닫지 않고 다음 사진 보여 줌 (v1.11.0)');
+eq(await text('#viewerPos'), '1 / 2', '남은 2장 중 1번째');
+await tap('#vClose');
+await sleep(300);
 
 console.log('\n[8-2] 목록에서 여러 장 선택 → ZIP / 다운로드 / 삭제');
 const vis = (id) => ev(`!document.getElementById(${JSON.stringify(id)}).hidden`);

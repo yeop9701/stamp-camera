@@ -6,7 +6,12 @@
 - 저장소: https://github.com/yeop9701/stamp-camera (main에 푸시하면 1~2분 뒤 자동 배포)
 - 설계/결정 사항, 버전별 변경 내역: [DESIGN.md](DESIGN.md) 6·7절
 
-## 현재 상태 (2026-11-16, v1.9.0)
+## 현재 상태 (2026-12-23, v1.11.0)
+
+- v1.11.0 : 촬영 목록을 갤러리처럼(꽉 찬 정사각형 칸 — 사진이 많으면 겹쳐 책꽂이처럼 보이던 것 고침), **날짜별 폴더**,
+  사진 보기에서 **옆으로 밀어 앞·뒤 사진**, **번호 검색**, **날짜가 바뀌면 번호가 시작 번호부터**(설정에서 끌 수 있음, 기본 켬).
+  ZIP 은 여러 날짜가 섞이면 날짜 폴더(`2026-12-23/…`)로 나눈다. 결함마킹 앱 안 스탬프 촬영(sc38)도 같다.
+- 검사: `tests/test-app.mjs` 169개, `tests/test-gallery.mjs` 76개 통과.
 
 - v1.8.0 : 결함마킹 앱([defect-marker-stampcam](https://github.com/yeop9701/defect-marker-stampcam))의 「스탬프 촬영」과 번호·메모·목록을 같이 쓴다.
   뒤에 떠 있다 돌아오면 바뀐 번호를 다시 읽는다(번호 겹침 방지).
@@ -23,6 +28,9 @@
 - **실제 휴대폰 확인 대기** — 아래 "다음에 확인할 것".
 
 ### 다음에 확인할 것 / 남은 일
+
+- [ ] v1.11.0 : 촬영 목록 날짜 폴더 · 사진 보기에서 손가락으로 옆으로 밀기가 부드러운지 · 번호 검색 숫자 자판 ·
+      다음 날 앱을 열면 번호가 0001 로 시작하는지(「날짜가 바뀌어 번호를 0001부터」 알림)
 
 - [ ] v1.10.0 : 2×·4× 로 확대해 찍었을 때 화질이 유지되는지, 줌 단추에 「화면」이 붙는지(붙으면 그 폰은 카메라 줌 불가), 초점이 저절로 맞는지
 
@@ -46,7 +54,9 @@
 | 번호 형식·파일명 규칙·날짜 형식 | `js/counter.js` |
 | 카메라 해상도·4:3 자르기·고화질·플래시 | `js/camera.js` (`start`, `crop43`, `capture`, `setTorch`) |
 | 촬영 → 저장 흐름 | `js/app.js` "촬영 → 스탬프 → 저장" 절 (`shoot`, `storeStamped`) |
-| 촬영 목록·선택·ZIP | `js/app.js` "촬영 목록" 절, `js/storage.js`(IndexedDB), `js/zip.js` |
+| 촬영 목록·날짜 폴더·검색·선택·ZIP | `js/app.js` "촬영 목록" 절(`renderList`, `groupByDay`, `matchShot`, `zipNames`), `js/storage.js`(IndexedDB), `js/zip.js` |
+| 사진 보기·옆으로 밀기 | `js/app.js` "사진 보기" 절(`vShow`, `vGo`, 손가락 밀기), `css/style.css` `.viewer-stage` |
+| 날짜별 번호 | `js/app.js` `checkNewDay`(켤 때·다시 볼 때·찍기 직전), `js/settings.js` `dailyReset`·`numDay` |
 | 다운로드·공유 | `js/save.js` |
 | 오프라인 캐시·업데이트 | `sw.js`, `js/app.js` 맨 아래 서비스워커 등록 |
 
@@ -67,6 +77,7 @@ node tests/serve.mjs 8123                     # 개발 서버 http://localhost:8
 "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --remote-debugging-port=9222 ^
     --user-data-dir=<빈 임시폴더> --use-fake-device-for-media-stream --use-fake-ui-for-media-stream about:blank
 node tests/test-app.mjs                       # 전체 흐름 검사 (스크린샷·다운로드는 tests/out/)
+node tests/test-gallery.mjs                   # 목록 갤러리·날짜 폴더·옆으로 밀기(실제 터치)·번호 검색·날짜별 번호
 node tests/test-update.mjs [예전 커밋]        # 예전 버전 설치 → 지금 작업본 배포 시 업데이트 반영 검사
 APP_URL=https://yeop9701.github.io/stamp-camera/ node tests/test-app.mjs   # 배포본 검사
 ```

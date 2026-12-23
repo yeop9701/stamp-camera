@@ -14,6 +14,9 @@ export const DEFAULTS = {
   sameOn: false,       // 켜져 있으면 번호는 그대로, 뒤 번호(sub)만 오른다
   sub: 1,              // 다음에 찍힐 뒤 번호
   subSep: '-',         // 번호와 뒤 번호 사이 기호
+  // 날짜가 바뀌면 번호를 시작 번호부터 (어제 275번까지 찍었어도 오늘 첫 장은 1번)
+  dailyReset: true,
+  numDay: '',          // 마지막으로 번호를 쓴 날 'YYYY-MM-DD' (이 날과 오늘이 다르면 처음부터)
   // 메모 (위치·부재명)
   memo: '',
   memoOn: false,       // 사진에 메모 표시 (꺼도 파일명 {memo}에는 들어감)

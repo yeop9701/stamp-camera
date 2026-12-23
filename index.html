@@ -88,6 +88,8 @@
           <label>시작 번호<input type="number" id="s-start" inputmode="numeric" step="1"></label>
           <label>증감값<input type="number" id="s-step" inputmode="numeric" step="1"></label>
         </div>
+        <label class="check"><input type="checkbox" id="s-dailyReset"> 날짜가 바뀌면 시작 번호부터 (자동)</label>
+        <p id="dailyResetWarn" class="hint warn" hidden>파일명에 날짜가 없어서, 다른 날 같은 번호 사진과 이름이 겹칠 수 있습니다.</p>
         <div class="row">
           <label>접두어<input type="text" id="s-prefix" placeholder="예: A-"></label>
           <label>접미어<input type="text" id="s-suffix" placeholder="예: 번"></label>
@@ -266,14 +268,36 @@
         <button id="selDelete" class="btn small danger">삭제</button>
       </div>
     </div>
-    <p id="listTip" class="hint" hidden>사진을 길게 누르거나 [선택]을 눌러 여러 장을 고를 수 있습니다.</p>
-    <div id="listGrid" class="list-grid"></div>
-    <p id="listEmpty" class="hint center" hidden>아직 촬영한 사진이 없습니다.</p>
+    <div id="listSearchRow" class="list-search" hidden>
+      <input id="listSearch" type="search" inputmode="numeric" enterkeyhint="search" autocomplete="off"
+             placeholder="번호 검색 (예: 12)" aria-label="번호 검색">
+      <span id="listFound"></span>
+    </div>
+    <div id="listDayBar" class="list-daybar" hidden>
+      <button id="listBack" class="btn small">‹ 날짜 목록</button>
+      <b id="listDayTitle"></b>
+    </div>
+    <!-- 목록은 이 칸 안에서 스크롤 (사진 칸이 화면 높이에 눌려 찌그러지지 않게 격자는 높이 제한 없이) -->
+    <div id="listScroll" class="list-scroll">
+      <p id="listTip" class="hint" hidden>사진을 길게 누르거나 [선택]을 눌러 여러 장을 고를 수 있습니다.</p>
+      <div id="listGrid" class="list-grid"></div>
+      <p id="listEmpty" class="hint center" hidden>아직 촬영한 사진이 없습니다.</p>
+      <p id="listNoMatch" class="hint center" hidden>찾는 번호가 없습니다.</p>
+    </div>
   </section>
 
-  <!-- 사진 보기 -->
+  <!-- 사진 보기 : 옆으로 밀면 앞·뒤 사진 -->
   <section id="viewer" class="viewer" hidden aria-label="사진 보기">
-    <img id="viewerImg" alt="">
+    <div id="viewerStage" class="viewer-stage">
+      <div id="viewerTrack" class="viewer-track">
+        <img class="vimg" data-k="-1" alt="">
+        <img id="viewerImg" class="vimg" data-k="0" alt="">
+        <img class="vimg" data-k="1" alt="">
+      </div>
+      <button id="vPrev" class="vnav prev" aria-label="앞 사진">‹</button>
+      <button id="vNext" class="vnav next" aria-label="다음 사진">›</button>
+      <span id="viewerPos" class="viewer-pos"></span>
+    </div>
     <div class="viewer-bar">
       <span id="viewerName"></span>
       <div>

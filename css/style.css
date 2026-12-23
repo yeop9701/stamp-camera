@@ -156,11 +156,33 @@ label.range input { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
 
 /* 목록 */
 .list-actions { display: flex; gap: 8px; padding: 10px 16px; flex-wrap: wrap; }
-.list-grid {
-  flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 6px; padding: 0 16px calc(env(safe-area-inset-bottom) + 16px); align-content: start;
+/* 스크롤은 바깥 칸이 맡고, 격자는 높이 제한 없이 → 사진이 많아도 칸이 정사각형 그대로
+   (예전엔 격자 자체가 화면 높이에 묶여 있어서 줄 높이가 34px 로 눌려 사진이 겹쳐 보였음) */
+.list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: calc(env(safe-area-inset-bottom) + 16px); }
+.list-search { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; }
+.list-search input {
+  flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--text, #fff); background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
 }
-.list-item { position: relative; border: 0; padding: 0; background: var(--panel-2); border-radius: 6px; overflow: hidden; aspect-ratio: 1; cursor: pointer; }
+.list-search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#listFound { color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* 갤러리처럼 : 사진이 꽉 찬 정사각형 칸, 좁은 틈 */
+.list-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 3px; padding: 0 4px;
+}
+.list-item { position: relative; border: 0; padding: 0; background: var(--panel-2); border-radius: 2px; overflow: hidden; aspect-ratio: 1; cursor: pointer; }
+.list-item[hidden] { display: none; }
+/* 날짜 폴더 */
+.list-daybar { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; }
+.list-daybar b { font-size: 15px; }
+.list-grid.folders { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0 12px; }
+.list-item.folder { border-radius: 10px; }
+.list-item.folder span { font-size: 14px; font-weight: 700; padding: 22px 10px 8px; }
+.list-item .cnt {
+  position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 700;
+  padding: 2px 8px; border-radius: 10px;
+}
 .list-item img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 /* 길게 누를 때 안드로이드 이미지 메뉴·글자 선택이 뜨지 않게 */
 .list-item { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
@@ -181,13 +203,36 @@ label.range input { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
 .sel-ops .btn { flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; }
 #listTip { margin: -4px 16px 8px; }
 .list-item span {
-  position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.65); font-size: 11px; padding: 3px 4px;
+  position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, rgba(0,0,0,.7));
+  color: #fff; font-size: 12px; font-weight: 600; padding: 14px 6px 4px; text-shadow: 0 1px 2px rgba(0,0,0,.8);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
 }
 
-/* 사진 보기 */
+/* 사진 보기 : 사진 3장(앞·지금·뒤)을 나란히 두고 손가락 따라 밀기 */
 .viewer { position: fixed; inset: 0; background: #000; z-index: 20; display: flex; flex-direction: column; }
-.viewer img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.viewer-stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; touch-action: none; }
+.viewer-track { position: absolute; inset: 0; will-change: transform; }
+.viewer-track.anim { transition: transform .22s ease-out; }
+.vimg {
+  position: absolute; top: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+  -webkit-user-select: none; user-select: none;
+}
+.vimg[data-k="-1"] { left: -100%; }
+.vimg[data-k="0"] { left: 0; }
+.vimg[data-k="1"] { left: 100%; }
+.vimg:not([src]) { visibility: hidden; }
+.vnav {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px;
+  background: rgba(0,0,0,.35); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; padding: 0 0 4px;
+}
+.vnav.prev { left: 6px; }
+.vnav.next { right: 6px; }
+.vnav[hidden] { display: none; }
+.viewer-pos {
+  position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%);
+  background: rgba(0,0,0,.5); color: #fff; font-size: 13px; padding: 4px 10px; border-radius: 12px; pointer-events: none;
+}
+.viewer-pos:empty { display: none; }
 .viewer-bar {
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px);
   background: var(--bar); font-size: 13px; color: var(--muted);
@@ -297,7 +342,6 @@ label.range input { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
   @keyframes up { from { opacity: 0; } to { opacity: 1; } }
   .sheet.full { width: 100%; left: 0; transform: none; }
   .viewer { flex-direction: row; }
-  .viewer img { width: auto; min-width: 0; flex: 1; height: 100%; }
   .viewer-bar { width: 200px; justify-content: center; }
   .viewer-bar div { flex-direction: column; }
   .toast { bottom: 70px; }

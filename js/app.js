@@ -8,7 +8,7 @@ import { downloadBlob, shareBlob, shareFiles, canvasToBlob } from './save.js';
 import { makeZip, uniqueNames } from './zip.js';
 import { shotsCsv } from './csv.js';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const $ = (id) => document.getElementById(id);
 
 let s = loadSettings();
@@ -33,6 +33,26 @@ function persist() {
 
 // 다음에 찍힐 번호 (같은 번호 모드면 0012-2 처럼 뒤 번호까지)
 const currentNumberText = () => formatNumber(s.current, s, s.sameOn ? s.sub : 0);
+
+// 날짜별 번호 : 마지막으로 번호를 쓴 날(numDay)과 오늘이 다르면 시작 번호부터.
+// 앱을 켤 때, 다시 볼 때, 찍기 직전(자정을 넘겨 켜 둔 경우)마다 확인한다.
+const localDay = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function checkNewDay() {
+  if (!s.dailyReset || !s.numDay || s.numDay === localDay()) return false;
+  const before = currentNumberText();
+  s.current = s.start;
+  s.sub = 1;
+  s.sameOn = false;
+  s.numDay = localDay();
+  undoStack.length = 0;   // 어제 사진을 되돌리면서 번호가 어제로 돌아가지 않게
+  persist();
+  updateNext();
+  renderOverlay();
+  if (!$('settingsSheet').hidden) fillSettingsUI();
+  toast(`날짜가 바뀌어 번호를 ${currentNumberText()}부터 시작합니다 (어제 마지막 다음 번호 ${before}).`, 3500);
+  return true;
+}
 
 function currentTexts(date) {
   return {
@@ -197,10 +217,10 @@ $('btnSwitch').onclick = async () => {
 /* 같은 주소의 다른 앱(결함마킹 앱의 「스탬프 촬영」)도 이 설정의 번호·메모를 읽고 올린다.
    이 앱이 뒤에 떠 있는 동안 번호가 바뀌었으면, 다시 볼 때(또는 다른 탭에서 바뀌는 즉시) 새로 읽는다.
    그러지 않으면 옛 번호로 찍고 저장하면서 번호가 겹친다. */
-const SHARED_KEYS = ['current', 'sub', 'sameOn', 'memo', 'memoRecent', 'flashMode'];
+const SHARED_KEYS = ['current', 'sub', 'sameOn', 'numDay', 'memo', 'memoRecent', 'flashMode'];
 function reloadShared() {
   const n = loadSettings();
-  const moved = n.current !== s.current || n.sub !== s.sub || n.sameOn !== s.sameOn;
+  const moved = n.current !== s.current || n.sub !== s.sub || n.sameOn !== s.sameOn || n.numDay !== s.numDay;
   if (!moved && n.memo === s.memo && n.flashMode === s.flashMode && JSON.stringify(n.memoRecent) === JSON.stringify(s.memoRecent)) return;
   for (const k of SHARED_KEYS) s[k] = n[k];
   if (moved) undoStack.length = 0;   // 되돌리기가 남이 올린 번호를 되감지 않게
@@ -216,7 +236,10 @@ window.addEventListener('storage', (e) => {
 
 let resumeCamera = false;
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) reloadShared();
+  if (!document.hidden) {
+    reloadShared();
+    checkNewDay();
+  }
   if (document.hidden) {
     resumeCamera = camera.active;
     camera.stop();
@@ -228,7 +251,7 @@ document.addEventListener('visibilitychange', () => {
 
 /* ── 촬영 → 스탬프 → 저장 ───────────────────────── */
 async function makeThumb(canvas) {
-  const max = 240;
+  const max = 400;   // 목록 칸이 커져서(갤러리처럼) 240 → 400
   const r = Math.min(1, max / Math.max(canvas.width, canvas.height));
   const t = document.createElement('canvas');
   t.width = Math.round(canvas.width * r);
@@ -251,6 +274,7 @@ function stampToCanvas(source, width, height, date, crop = { x: 0, y: 0, w: widt
 
 // 스탬프 찍힌 canvas 하나를 저장 방식대로 저장하고, 성공하면 번호를 올린다.
 async function storeStamped(canvas, date, { allowShare = true } = {}) {
+  checkNewDay();
   const numberText = currentNumberText();
   const memo = s.memo.trim();
   const name = buildFileName(s.fileName, numberText, date, memo, s.camName);
@@ -265,7 +289,7 @@ async function storeStamped(canvas, date, { allowShare = true } = {}) {
   if (s.keepInList || mode === 'list') {
     try {
       listId = await addShot({
-        name, numberText, memo, createdAt: date.getTime(), blob, thumb, width: canvas.width, height: canvas.height,
+        name, numberText, memo, createdAt: date.getTime(), day: localDay(), blob, thumb, width: canvas.width, height: canvas.height,
       });
       saved = true;
     } catch (e) {
@@ -301,6 +325,7 @@ async function storeStamped(canvas, date, { allowShare = true } = {}) {
   if (undoStack.length > 50) undoStack.shift();
   if (s.sameOn) s.sub++; // 같은 번호 모드: 뒤 번호만 올림
   else s.current = nextValue(s.current, s);
+  s.numDay = localDay();
   persist();
   setLastThumb(thumb);
   updateNext();
@@ -413,7 +438,7 @@ const sel = $('s-dateFormat');
 const sample = new Date();
 for (const f of DATE_FORMATS) sel.add(new Option(formatDate(sample, f), f));
 
-const fields = ['numberOn', 'current', 'start', 'step', 'pad', 'prefix', 'suffix', 'subSep', 'memoOn', 'memo',
+const fields = ['numberOn', 'current', 'start', 'step', 'dailyReset', 'pad', 'prefix', 'suffix', 'subSep', 'memoOn', 'memo',
   'margin', 'size', 'bold', 'color', 'outline', 'outlineWidth', 'outlineColor', 'box', 'boxColor', 'boxOpacity',
   'dateOn', 'dateFormat', 'dateLayout', 'saveMode', 'keepInList', 'fileName', 'camName', 'quality', 'hiRes', 'gridOn', 'levelOn'];
 const outputs = {
@@ -454,6 +479,7 @@ function syncDisabled() {
   /* 카메라명 칸은 파일명에 {cam} 이 들어 있을 때만 */
   $('camNameRow').hidden = $('camNameRow2').hidden = !/\{(cam|카메라)\}/.test(s.fileName);
   /* 점검 앱 이름은 번호 4자리여야 짝이 맞는다 */
+  $('dailyResetWarn').hidden = !(s.dailyReset && !/\{(date|날짜)\}/.test(s.fileName));
   $('camNameWarn').hidden = !(/\{(cam|카메라)\}/.test(s.fileName) && (s.pad !== 4 || s.prefix || s.suffix || s.sameOn));
 }
 
@@ -553,43 +579,145 @@ async function refreshListBadge() {
   }
 }
 
-let gridUrls = [];
+let thumbUrls = new Map();   // 사진 id → 작은 사진 주소
 // 선택 모드: 고른 사진 id 모음
 let selecting = false;
 const selected = new Set();
-let listIds = [];
+let listIds = [];      // 지금 화면에 보이는 사진, 보이는 순서대로 (사진 보기에서 옆으로 넘기는 순서)
+let listItems = [];    // 목록 전체 (원본 blob 없이, 최근 것부터)
+// 날짜별 폴더 : null = 날짜 폴더 목록, 'YYYY-MM-DD' = 그 날짜 폴더 안.
+// 날짜가 바뀌면 번호가 1부터 다시 시작하므로(dailyReset) 같은 번호가 다른 날에 또 생긴다 → 날짜로 나눠 본다.
+let listDay = null;
+// 폴더 = 번호를 받은 날(day). 갤러리에서 가져온 사진은 촬영 시각이 예전 날짜라도 오늘 번호를 받으므로 오늘 폴더.
+// v1.11.0 전에 저장된 사진은 day 가 없어 촬영 시각으로.
+const dayOf = (it) => it.day || localDay(new Date(it.createdAt));
+const WEEK = '일월화수목금토';
+function dayLabel(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  const w = WEEK[new Date(y, m - 1, d).getDay()];
+  return `${y === new Date().getFullYear() ? '' : y + '년 '}${m}월 ${d}일 (${w})`;
+}
+const shortDay = (key) => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`;
+function groupByDay(items) {            // 최근 날짜부터, 날짜 안에서는 목록 순서(최근 것부터)
+  const map = new Map();
+  for (const it of items) {
+    const k = dayOf(it);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(it);
+  }
+  return new Map([...map].sort((a, b) => (a[0] < b[0] ? 1 : -1)));   // 날짜 최근 것부터 (저장 순서와 상관없이)
+}
+const scopeItems = () => (listDay ? listItems.filter((it) => dayOf(it) === listDay) : listItems);
+
+// 번호 검색 : 번호(접두어·뒤 번호 포함) 글자에 들어 있으면 찾음, 메모로도 찾음.
+// 번호가 딱 같은 사진(12 → 0012, 0012-2)은 맨 앞에. 날짜 폴더 안이면 그 날짜에서만, 폴더 목록이면 모든 날짜에서.
+const mainNumber = (t) => { const m = String(t || '').match(/\d+/); return m ? Number(m[0]) : NaN; };
+function matchShot(it, q) {
+  if (!q) return 0;
+  const exact = /^\d+$/.test(q) && mainNumber(it.numberText) === Number(q);
+  if (exact) return 2;
+  const lq = q.toLowerCase();
+  // 파일명은 안 봄 (날짜 20261223 속 숫자에 다 걸려 버림)
+  return [it.numberText, it.memo].some((v) => String(v || '').toLowerCase().includes(lq)) ? 1 : -1;
+}
+
+function photoTile(it, withDay) {
+  const b = document.createElement('button');
+  b.className = 'list-item';
+  b.dataset.id = it.id;
+  const img = document.createElement('img');
+  const u = thumbUrls.get(it.id);
+  if (u) img.src = u;
+  img.alt = it.name;
+  const cap = document.createElement('span');
+  cap.textContent = [it.numberText, it.memo, withDay ? shortDay(dayOf(it)) : ''].filter(Boolean).join(' · ');
+  b.append(img, cap);
+  bindListItem(b, it.id);
+  return b;
+}
+function folderTile(key, items) {
+  const b = document.createElement('button');
+  b.className = 'list-item folder';
+  b.dataset.day = key;
+  const img = document.createElement('img');
+  const u = thumbUrls.get(items[0].id);
+  if (u) img.src = u;
+  img.alt = key;
+  const cap = document.createElement('span');
+  cap.textContent = dayLabel(key);
+  const cnt = document.createElement('b');
+  cnt.className = 'cnt';
+  cnt.textContent = `${items.length}장`;
+  b.append(img, cap, cnt);
+  b.onclick = () => openDay(key);
+  return b;
+}
+function openDay(key) {
+  listDay = key;
+  $('listSearch').value = '';
+  setSelecting(false);
+  renderList();
+  $('listScroll').scrollTop = 0;
+}
+$('listBack').onclick = () => {
+  listDay = null;
+  $('listSearch').value = '';
+  setSelecting(false);
+  renderList();
+};
+
+function renderList() {
+  const q = $('listSearch').value.trim();
+  const grid = $('listGrid');
+  grid.textContent = '';
+  const folders = !listDay && !q;
+  const scope = scopeItems();
+  $('listDayBar').hidden = !listDay;
+  if (listDay) $('listDayTitle').textContent = `${dayLabel(listDay)} · ${scope.length}장`;
+  if (folders) {
+    listIds = [];
+    for (const [k, arr] of groupByDay(listItems)) grid.append(folderTile(k, arr));
+  } else {
+    const ranked = scope.map((it) => [it, matchShot(it, q)]);
+    const shown = [...ranked.filter((r) => r[1] === 2), ...ranked.filter((r) => r[1] === 0 || r[1] === 1)].map((r) => r[0]);
+    listIds = shown.map((it) => it.id);
+    for (const it of shown) grid.append(photoTile(it, !listDay));
+  }
+  grid.classList.toggle('folders', folders);
+  $('listFound').textContent = q ? `${listIds.length}장` : '';
+  $('listNoMatch').hidden = !q || listIds.length > 0 || !listItems.length;
+  $('listTip').textContent = folders
+    ? '날짜 폴더를 누르면 그날 찍은 사진이 나옵니다. 번호는 날짜마다 1부터 시작합니다.'
+    : '사진을 길게 누르거나 [선택]을 눌러 여러 장을 고를 수 있습니다. 사진을 누른 뒤 옆으로 밀면 다음 사진.';
+  // 날짜 폴더 안에서는 단추가 그 날짜 사진만 다룬다
+  $('btnZip').textContent = listDay ? '이 날짜 ZIP' : '전체 ZIP';
+  $('btnCsv').textContent = listDay ? '이 날짜 CSV' : '목록 CSV';
+  $('btnClear').textContent = listDay ? '이 날짜 삭제' : '전체 삭제';
+  $('btnZip').disabled = $('btnClear').disabled = $('btnCsv').disabled = scope.length === 0;
+  $('btnSelect').disabled = listIds.length === 0;   // 날짜 폴더 목록에서는 사진을 고르지 않음
+  renderSelection();
+}
+$('listSearch').addEventListener('input', () => {
+  if (selecting) setSelecting(false);
+  renderList();
+});
+$('listSearch').addEventListener('keydown', (e) => e.key === 'Enter' && e.target.blur());
 
 async function refreshList() {
   const items = await refreshListBadge();
-  gridUrls.forEach((u) => URL.revokeObjectURL(u));
-  gridUrls = [];
-  const grid = $('listGrid');
-  grid.textContent = '';
-  listIds = items.map((i) => i.id);
-  for (const id of [...selected]) if (!listIds.includes(id)) selected.delete(id);
+  thumbUrls.forEach((u) => URL.revokeObjectURL(u));
+  thumbUrls = new Map();
+  for (const it of items) if (it.thumb) thumbUrls.set(it.id, URL.createObjectURL(it.thumb));
+  listItems = items;
+  const ids = new Set(items.map((i) => i.id));
+  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
   if (!items.length) selecting = false;
+  if (listDay && !items.some((it) => dayOf(it) === listDay)) listDay = null;   // 그 날짜 사진을 다 지움
+  $('listSearchRow').hidden = !items.length;
   const total = items.reduce((a, i) => a + i.size, 0);
   $('listSummary').textContent = items.length ? `${items.length}장 · ${(total / 1048576).toFixed(1)}MB` : '';
   $('listEmpty').hidden = items.length > 0;
-  $('btnZip').disabled = $('btnClear').disabled = $('btnSelect').disabled = $('btnCsv').disabled = items.length === 0;
-  for (const it of items) {
-    const b = document.createElement('button');
-    b.className = 'list-item';
-    b.dataset.id = it.id;
-    const img = document.createElement('img');
-    if (it.thumb) {
-      const u = URL.createObjectURL(it.thumb);
-      gridUrls.push(u);
-      img.src = u;
-    }
-    img.alt = it.name;
-    const cap = document.createElement('span');
-    cap.textContent = it.memo ? `${it.numberText} · ${it.memo}` : it.numberText;
-    b.append(img, cap);
-    bindListItem(b, it.id);
-    grid.append(b);
-  }
-  renderSelection();
+  renderList();
   return items;
 }
 
@@ -644,30 +772,35 @@ function renderSelection() {
   $('listGrid').classList.toggle('selecting', selecting);
   $('listActions').hidden = selecting;
   $('selBar').hidden = !selecting;
-  $('listTip').hidden = selecting || listIds.length === 0;
+  $('listTip').hidden = selecting || listItems.length === 0;
   $('selCount').textContent = `${n}장 선택`;
-  $('selAll').textContent = n && n === listIds.length ? '선택 해제' : '전체 선택';
+  const allOn = listIds.length > 0 && listIds.every((id) => selected.has(id));
+  $('selAll').textContent = allOn ? '선택 해제' : '전체 선택';
   ['selDownload', 'selZip', 'selShare', 'selDelete'].forEach((k) => ($(k).disabled = n === 0));
   document.querySelectorAll('#listGrid .list-item').forEach((b) => b.classList.toggle('sel', selected.has(Number(b.dataset.id))));
 }
 
 // 고른 사진(원본 포함)을 찍은 순서대로
 async function selectedShots() {
-  const ids = listIds.filter((id) => selected.has(id)).sort((a, b) => a - b);
+  const ids = listItems.map((i) => i.id).filter((id) => selected.has(id)).sort((a, b) => a - b);
   return (await Promise.all(ids.map((id) => getShot(id)))).filter(Boolean);
 }
 
-async function exportZip(items, btn) {
+// 여러 날짜가 섞여 있으면 ZIP 안에서 날짜 폴더로 나눈다 (2026-12-23/0001.jpg) — 날짜마다 번호가 1부터라 이름이 겹치지 않게
+function zipNames(items) {
+  const days = new Set(items.map(dayOf));
+  return uniqueNames(items.map((i) => (days.size > 1 ? `${dayOf(i)}/${i.name}` : i.name)));
+}
+async function exportZip(items, btn, zipName) {
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'ZIP 만드는 중…';
   try {
-    const names = uniqueNames(items.map((i) => i.name));
+    const names = zipNames(items);
     const files = items.map((i, n) => ({ name: names[n], blob: i.blob, date: new Date(i.createdAt) }));
     files.push({ name: '목록.csv', blob: shotsCsv(items, names), date: new Date() }); // 번호·메모·시각 목록
     const zip = await makeZip(files);
-    const stamp = nowStamp();
-    downloadBlob(zip, `스탬프사진_${stamp}.zip`);
+    downloadBlob(zip, zipName || `스탬프사진_${nowStamp()}.zip`);
     toast(`${items.length}장을 ZIP으로 내보냈습니다.`);
   } catch (e) {
     console.error(e);
@@ -688,21 +821,30 @@ async function afterDelete(ids) {
 $('btnList').onclick = async () => {
   openSheet('listSheet');
   setSelecting(false);
+  $('listSearch').value = '';
+  listDay = null;
   await refreshList();
 };
 
-$('btnZip').onclick = async () => exportZip(await allShotsWithBlobs(), $('btnZip'));
+// 날짜 폴더 안이면 그 날짜 사진만
+const scopeShotsWithBlobs = async () => {
+  const all = await allShotsWithBlobs();
+  return listDay ? all.filter((i) => dayOf(i) === listDay) : all;
+};
+$('btnZip').onclick = async () =>
+  exportZip(await scopeShotsWithBlobs(), $('btnZip'), listDay ? `스탬프사진_${listDay}.zip` : null);
 const nowStamp = () => buildFileName('{date}_{time}', '', new Date()).replace(/\.jpg$/, '');
 $('btnCsv').onclick = async () => {
-  const items = await allShotsWithBlobs();
-  downloadBlob(shotsCsv(items, uniqueNames(items.map((i) => i.name))), `스탬프목록_${nowStamp()}.csv`);
+  const items = await scopeShotsWithBlobs();
+  downloadBlob(shotsCsv(items, zipNames(items)), listDay ? `스탬프목록_${listDay}.csv` : `스탬프목록_${nowStamp()}.csv`);
   toast(`${items.length}장 목록을 CSV로 내보냈습니다 (엑셀에서 열기).`);
 };
 
 $('btnSelect').onclick = () => setSelecting(true);
 $('selCancel').onclick = () => setSelecting(false);
 $('selAll').onclick = () => {
-  if (selected.size === listIds.length) selected.clear();
+  // 검색 중이면 보이는 사진만 고르기/풀기
+  if (listIds.every((id) => selected.has(id))) listIds.forEach((id) => selected.delete(id));
   else listIds.forEach((id) => selected.add(id));
   renderSelection();
 };
@@ -735,6 +877,14 @@ $('selDelete').onclick = async () => {
 };
 
 $('btnClear').onclick = async () => {
+  if (listDay) {   // 날짜 폴더 안 : 그 날짜 사진만
+    const ids = scopeItems().map((i) => i.id);
+    if (!ids.length || !confirm(`${dayLabel(listDay)} 사진 ${ids.length}장을 모두 지울까요? 되돌릴 수 없습니다.\n(이미 다운로드한 파일은 지워지지 않습니다)`)) return;
+    for (const id of ids) await deleteShot(id);
+    await afterDelete(ids);
+    toast(`${ids.length}장을 지웠습니다.`);
+    return;
+  }
   if (!confirm('촬영 목록의 사진을 모두 지울까요? 되돌릴 수 없습니다.\n(이미 다운로드한 파일은 지워지지 않습니다)')) return;
   await clearShots();
   undoStack.forEach((u) => (u.listId = null));
@@ -744,26 +894,137 @@ $('btnClear').onclick = async () => {
 };
 
 /* ── 사진 보기 ──────────────────────────────────── */
+// 목록에 보이는 순서(검색 중이면 걸린 사진만)대로 옆으로 밀어 넘김. 왼쪽으로 밀면 다음(더 예전) 사진.
 let viewerItem = null;
-let viewerUrl = null;
-async function openViewer(id) {
+let vIds = [];
+let vIdx = 0;
+let vToken = 0;
+const vCache = new Map();   // id → { it, url } (지금 사진 앞뒤 2장까지만 들고 있음)
+const vImgs = () => [...document.querySelectorAll('#viewerTrack .vimg')];
+
+async function vLoad(id) {
+  if (vCache.has(id)) return vCache.get(id);
   const it = await getShot(id);
-  if (!it) return refreshList();
-  viewerItem = it;
-  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-  viewerUrl = URL.createObjectURL(it.blob);
-  $('viewerImg').src = viewerUrl;
+  const e = it ? { it, url: URL.createObjectURL(it.blob) } : null;
+  if (e) vCache.set(id, e);
+  return e;
+}
+function vPrune() {
+  const keep = new Set(vIds.slice(Math.max(0, vIdx - 2), vIdx + 3));
+  for (const [id, e] of vCache) if (!keep.has(id)) { URL.revokeObjectURL(e.url); vCache.delete(id); }
+}
+async function vShow() {
+  const token = ++vToken;
+  const cur = await vLoad(vIds[vIdx]);
+  if (token !== vToken) return;
+  if (!cur) {             // 다른 곳에서 지워진 사진
+    vIds.splice(vIdx, 1);
+    if (!vIds.length) return closeViewer();
+    vIdx = Math.min(vIdx, vIds.length - 1);
+    return vShow();
+  }
+  const [pImg, cImg, nImg] = vImgs();
+  cImg.src = cur.url;
+  viewerItem = cur.it;
+  const it = cur.it;
   $('viewerName').textContent = `${it.name}${it.memo ? ` (${it.memo})` : ''} · ${it.width ? `${it.width}×${it.height} · ` : ''}${(it.blob.size / 1024).toFixed(0)}KB`;
+  $('viewerPos').textContent = vIds.length > 1 ? `${vIdx + 1} / ${vIds.length}` : '';
+  $('vPrev').hidden = vIdx === 0;
+  $('vNext').hidden = vIdx >= vIds.length - 1;
+  const side = async (img, i) => {
+    if (i < 0 || i >= vIds.length) return img.removeAttribute('src');
+    const e = await vLoad(vIds[i]);
+    if (token === vToken) e ? (img.src = e.url) : img.removeAttribute('src');
+  };
+  await Promise.all([side(pImg, vIdx - 1), side(nImg, vIdx + 1)]);
+  if (token === vToken) vPrune();
+}
+function vTrack(px, anim) {
+  const t = $('viewerTrack');
+  t.classList.toggle('anim', !!anim);
+  t.style.transform = px ? `translateX(${px}px)` : '';
+}
+// dir: +1 다음, -1 앞
+function vGo(dir) {
+  const to = vIdx + dir;
+  if (to < 0 || to >= vIds.length || vSliding) return vTrack(0, true);
+  vSliding = true;
+  const w = $('viewerStage').clientWidth;
+  vTrack(-dir * w, true);
+  setTimeout(() => {
+    // 미리 받아 둔 옆 사진을 가운데로 옮기고 위치를 되돌림 (깜박임 없이)
+    const [pImg, cImg, nImg] = vImgs();
+    const from = dir > 0 ? nImg : pImg;
+    if (from.src) cImg.src = from.src;
+    vTrack(0, false);
+    vIdx = to;
+    vSliding = false;
+    vShow();
+  }, 230);
+}
+let vSliding = false;
+
+async function openViewer(id) {
+  vIds = listIds.includes(id) ? listIds.slice() : [id];
+  vIdx = vIds.indexOf(id);
+  vTrack(0, false);
+  // 지난번에 보던 사진·글자가 잠깐 비치지 않게
+  vImgs().forEach((img) => img.removeAttribute('src'));
+  $('viewerName').textContent = $('viewerPos').textContent = '';
   $('viewer').hidden = false;
+  await vShow();
 }
 function closeViewer() {
+  vToken++;
   $('viewer').hidden = true;
-  $('viewerImg').removeAttribute('src');
-  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-  viewerUrl = null;
+  vImgs().forEach((img) => img.removeAttribute('src'));
+  for (const e of vCache.values()) URL.revokeObjectURL(e.url);
+  vCache.clear();
   viewerItem = null;
+  vIds = [];
 }
 $('vClose').onclick = closeViewer;
+$('vPrev').onclick = () => vGo(-1);
+$('vNext').onclick = () => vGo(1);
+
+// 손가락으로 밀기 : 손가락 따라 움직이다가, 화면 폭의 18% 넘게 또는 빠르게 밀면 넘어감
+(() => {
+  const stage = $('viewerStage');
+  let st = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button') || vSliding || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    st = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), dx: 0, horiz: null };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (st.horiz === null && Math.hypot(dx, dy) > 8) st.horiz = Math.abs(dx) > Math.abs(dy);
+    if (!st.horiz) return;
+    const edge = (dx > 0 && vIdx === 0) || (dx < 0 && vIdx >= vIds.length - 1);
+    st.dx = edge ? dx * 0.3 : dx;     // 끝에서는 조금만 끌림
+    vTrack(st.dx, false);
+  });
+  const end = (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const { dx, t, horiz } = st;
+    st = null;
+    if (!horiz) return vTrack(0, true);
+    const w = stage.clientWidth;
+    const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, performance.now() - t) > 0.5;
+    if (Math.abs(dx) > w * 0.18 || fast) vGo(dx < 0 ? 1 : -1);
+    else vTrack(0, true);
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+})();
+
+document.addEventListener('keydown', (e) => {
+  if ($('viewer').hidden) return;
+  if (e.key === 'ArrowRight') vGo(1);
+  else if (e.key === 'ArrowLeft') vGo(-1);
+  else if (e.key === 'Escape') closeViewer();
+});
 $('vDownload').onclick = () => viewerItem && downloadBlob(viewerItem.blob, viewerItem.name);
 $('vShare').onclick = async () => {
   if (!viewerItem) return;
@@ -777,8 +1038,14 @@ $('vDelete').onclick = async () => {
   if (!viewerItem || !confirm(`${viewerItem.name} 을(를) 목록에서 지울까요?`)) return;
   const id = viewerItem.id;
   await deleteShot(id);
-  closeViewer();
   await afterDelete([id]);
+  // 지운 뒤 창을 닫지 않고 다음 사진(없으면 앞 사진)을 보여 줌
+  const e = vCache.get(id);
+  if (e) { URL.revokeObjectURL(e.url); vCache.delete(id); }
+  vIds.splice(vIdx, 1);
+  if (!vIds.length) return closeViewer();
+  vIdx = Math.min(vIdx, vIds.length - 1);
+  vShow();
 };
 
 /* ── 같은 번호로 여러 장 ─────────────────────────── */
@@ -1077,6 +1344,7 @@ function syncLevel() {
 
 /* ── 시작 ───────────────────────────────────────── */
 $('appVersion').textContent = $('appVersionTop').textContent = 'v' + APP_VERSION;
+checkNewDay();
 fillSettingsUI();
 updateNext();
 refreshListBadge().then(async (items) => {
